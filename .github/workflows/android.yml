@@ -1,0 +1,50 @@
+name: Nuvra - Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: android
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build APK
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: Show compile errors
+        if: failure()
+        run: |
+          grep -E "error:|What went wrong" -A3 build.log | head -80 || true
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk nuvra.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuvra.apk
+          path: android/nuvra.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete nuvra-latest --yes --cleanup-tag || true
+          gh release create nuvra-latest nuvra.apk --target "$GITHUB_SHA" --title "Nuvra (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. Download nuvra.apk and install it on your Android phone."
